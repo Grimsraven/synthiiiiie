@@ -3,14 +3,110 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
-    <title>Nebula Storm 3D</title>
+    <title>Nebula Synth 3D</title>
     <style>
-        body {
+        * {
+            box-sizing: border-box;
             margin: 0;
+            padding: 0;
+        }
+
+        body {
             overflow: hidden;
-            background-color: #050505;
+            background-color: #050508;
             font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
             touch-action: none;
+            user-select: none;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* Top Half: Live Webcam & Skeletal Hand Tracking Grid */
+        #webcam-stage {
+            position: relative;
+            width: 100%;
+            height: 50vh;
+            background: radial-gradient(circle at center, #0f172a 0%, #050508 100%);
+            border-bottom: 1px solid rgba(0, 242, 96, 0.4);
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.65);
+            overflow: hidden;
+            z-index: 2;
+        }
+
+        /* Subtle sensor grid background when camera is initializing or unavailable */
+        #webcam-stage::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(0, 242, 96, 0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 242, 96, 0.06) 1px, transparent 1px);
+            background-size: 32px 32px;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        #webcam-stage video,
+        #webcam-stage canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror front camera */
+            z-index: 2;
+        }
+
+        #webcam-stage canvas {
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        #webcam-stage-label {
+            position: absolute;
+            top: 12px;
+            right: 14px;
+            z-index: 6;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: rgba(10, 14, 24, 0.65);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: rgba(255, 255, 255, 0.85);
+            font-size: 0.72rem;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            pointer-events: none;
+        }
+
+        #camera-diagnostic {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 5;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 0.85rem;
+            padding: 10px 18px;
+            border-radius: 14px;
+            background: rgba(10, 14, 24, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            pointer-events: none;
+            max-width: 85%;
+        }
+
+        /* Bottom Half: 3D Particle Synthesizer Grid */
+        #particle-stage {
+            position: relative;
+            width: 100%;
+            height: 50vh;
+            overflow: hidden;
+            z-index: 1;
         }
 
         #canvas-container {
@@ -19,43 +115,40 @@
             left: 0;
             width: 100%;
             height: 100%;
-            z-index: 1;
         }
 
         /* Glassmorphism UI Overlay */
         #ui-layer {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
+            position: fixed;
+            inset: 0;
             display: flex;
             justify-content: center;
             align-items: center;
-            z-index: 10;
-            pointer-events: none;
-            transition: opacity 0.5s ease;
+            z-index: 30;
+            background: rgba(5, 5, 10, 0.45);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            transition: opacity 0.4s ease;
         }
 
         .glass-panel {
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(15, 20, 35, 0.75);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
             padding: 2rem;
             border-radius: 24px;
-            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
             text-align: center;
             color: white;
-            max-width: 80%;
-            pointer-events: auto;
-            transition: transform 0.3s ease;
+            max-width: 90%;
+            width: 400px;
         }
 
         h1 {
-            font-size: 2rem;
+            font-size: 1.85rem;
             margin-bottom: 0.5rem;
-            font-weight: 300;
+            font-weight: 400;
             letter-spacing: 2px;
             text-transform: uppercase;
             background: linear-gradient(90deg, #00f260, #0575e6);
@@ -64,147 +157,121 @@
         }
 
         p {
-            margin-bottom: 2rem;
-            font-size: 1rem;
-            color: rgba(255, 255, 255, 0.7);
+            margin-bottom: 1.5rem;
+            font-size: 0.95rem;
+            line-height: 1.45;
+            color: rgba(255, 255, 255, 0.78);
         }
 
-        button {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        button#start-btn {
+            background: linear-gradient(135deg, #00f260 0%, #0575e6 100%);
             border: none;
-            padding: 12px 32px;
-            color: white;
-            font-size: 1.1rem;
+            padding: 13px 32px;
+            color: #050811;
+            font-size: 1rem;
             border-radius: 50px;
             cursor: pointer;
             transition: transform 0.2s, box-shadow 0.2s;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-            font-weight: 600;
+            box-shadow: 0 4px 20px rgba(0, 242, 96, 0.35);
+            font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 1px;
         }
 
-        button:active {
+        button#start-btn:active {
             transform: scale(0.95);
         }
 
-        /* Instructions overlay that appears after start */
-        #hud {
-            position: absolute;
-            bottom: 24px;
-            left: 0;
-            width: 100%;
-            text-align: center;
-            color: rgba(255, 255, 255, 0.75);
-            font-size: 0.85rem;
-            pointer-events: none;
-            z-index: 5;
-            opacity: 0;
-            transition: opacity 1s;
-            padding: 0 16px;
-            box-sizing: border-box;
+        #sensor-note {
+            margin-top: 1rem;
+            font-size: 0.75rem;
+            color: rgba(255, 255, 255, 0.55);
         }
 
-        /* Active Chord Banner */
-        #chord-display {
+        /* Active Chord & Hand Sign Readout */
+        #synth-status {
             position: absolute;
-            top: 16px;
-            right: 16px;
-            background: rgba(255, 255, 255, 0.08);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            border-radius: 16px;
-            padding: 10px 18px;
-            color: #fff;
-            text-align: right;
-            z-index: 15;
-            opacity: 0;
-            transition: opacity 0.5s, transform 0.2s;
+            top: 50vh;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 12;
+            padding: 8px 20px;
+            border-radius: 999px;
+            background: rgba(10, 14, 24, 0.85);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(0, 242, 96, 0.45);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.65);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            gap: 12px;
             pointer-events: none;
+            white-space: nowrap;
         }
 
         #chord-name {
-            font-size: 1.25rem;
+            font-size: 1.05rem;
             font-weight: 700;
             letter-spacing: 1px;
-            background: linear-gradient(90deg, #00f260, #0575e6);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            color: #00f260;
         }
 
         #hand-sign-label {
-            font-size: 0.75rem;
-            color: rgba(255, 255, 255, 0.65);
-            text-transform: uppercase;
-            letter-spacing: 1px;
+            font-size: 0.82rem;
+            color: rgba(255, 255, 255, 0.85);
+            border-left: 1px solid rgba(255, 255, 255, 0.25);
+            padding-left: 12px;
         }
 
-        /* Webcam PiP Preview */
-        #webcam-pip {
-            position: absolute;
-            bottom: 84px;
-            right: 16px;
-            width: 120px;
-            height: 90px;
-            border-radius: 14px;
-            overflow: hidden;
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            background: rgba(0, 0, 0, 0.5);
-            z-index: 15;
-            opacity: 0;
-            transition: opacity 0.5s;
-            pointer-events: none;
-            transform: scaleX(-1); /* Mirror view */
-        }
-
-        #webcam-pip video, #webcam-pip canvas {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-        }
-
-        /* Touch Chord Fallback Pad for testing without camera or quick triggers */
+        /* Touch / Keyboard Chord Pad inside Bottom Grid */
         #chord-bar {
             position: absolute;
-            bottom: 54px;
+            bottom: 42px;
             left: 50%;
             transform: translateX(-50%);
+            z-index: 8;
             display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
             gap: 6px;
-            z-index: 15;
-            opacity: 0;
-            transition: opacity 0.5s;
-            max-width: 95vw;
-            overflow-x: auto;
-            padding: 4px;
+            width: 94%;
+            max-width: 740px;
         }
 
         .chord-pill {
-            background: rgba(255, 255, 255, 0.08);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            color: white;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: rgba(255, 255, 255, 0.9);
             padding: 6px 11px;
-            border-radius: 20px;
-            font-size: 0.75rem;
+            border-radius: 999px;
+            font-size: 0.76rem;
             font-weight: 600;
             cursor: pointer;
-            white-space: nowrap;
-            transition: all 0.15s;
-            box-shadow: none;
-            text-transform: none;
-            letter-spacing: 0;
+            transition: all 0.2s ease;
         }
 
-        .chord-pill.active, .chord-pill:active {
-            background: linear-gradient(135deg, #00f260 0%, #0575e6 100%);
-            border-color: transparent;
-            transform: scale(1.06);
+        .chord-pill.active {
+            background: rgba(0, 242, 96, 0.3);
+            border-color: #00f260;
+            color: #ffffff;
+            box-shadow: 0 0 14px rgba(0, 242, 96, 0.5);
+        }
+
+        /* Instructions overlay inside Bottom Grid */
+        #hud {
+            position: absolute;
+            bottom: 12px;
+            left: 0;
+            width: 100%;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.55);
+            font-size: 0.78rem;
+            pointer-events: none;
+            z-index: 6;
+            padding: 0 12px;
         }
 
         /* Stats position override */
@@ -214,7 +281,7 @@
             left: 10px;
             z-index: 20;
             display: flex;
-            gap: 8px;
+            gap: 4px;
         }
     </style>
 </head>
@@ -223,354 +290,270 @@
     <!-- FPS & Memory Meter Container -->
     <div id="stats-container"></div>
 
-    <!-- WebGL Canvas -->
-    <div id="canvas-container"></div>
+    <!-- Top Half Grid: Live Webcam & Skeletal Tracking -->
+    <div id="webcam-stage">
+        <div id="webcam-stage-label">Hand Skeleton Sensor Grid</div>
+        <div id="camera-diagnostic">Tap "Initialize System" to start Camera &amp; Synth</div>
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="hand-canvas"></canvas>
+    </div>
+
+    <!-- Center Divider Pill: Active Chord & Hand Sign Readout -->
+    <div id="synth-status">
+        <span id="chord-name">READY</span>
+        <span id="hand-sign-label">Show Hand Sign or Tap Chord</span>
+    </div>
+
+    <!-- Bottom Half Grid: 3D Particle Synthesizer -->
+    <div id="particle-stage">
+        <div id="canvas-container"></div>
+
+        <!-- Touch / Keyboard Chord Pad -->
+        <div id="chord-bar"></div>
+
+        <!-- Heads Up Display -->
+        <div id="hud">
+            ✊ Cmaj7 [1] &bull; ☝️ Dm7 [2] &bull; ✌️ Em7 [3] &bull; 🤟 Fmaj7 [4] &bull; 🖖 G7 [5] &bull; 🖐️ Am7 [6] &bull; 👍/🤙 Bø7 [7] &bull; Move Mouse / Tilt to Orbit
+        </div>
+    </div>
 
     <!-- Start Screen / Permission Request -->
     <div id="ui-layer">
         <div class="glass-panel" id="start-panel">
             <h1>Nebula Synth</h1>
-            <p>Hand-Sign Particle Synthesizer<br>Tilt to Pan &bull; Hand Signs Trigger Chords</p>
-            <button id="start-btn">Initialize Synth &amp; Sensors</button>
+            <p>Split-Screen Skeletal Hand Tracking<br>&amp; 3D Particle Chord Synthesizer</p>
+            <button id="start-btn">Initialize System</button>
+            <div id="sensor-note">Enables Audio Synth, Webcam Hand Tracking &amp; Gyroscope</div>
         </div>
-    </div>
-
-    <!-- Active Chord Display -->
-    <div id="chord-display">
-        <div id="chord-name">READY</div>
-        <div id="hand-sign-label">Show Hand Sign</div>
-    </div>
-
-    <!-- Webcam Hand Tracking PiP -->
-    <div id="webcam-pip">
-        <video id="input-video" playsinline muted></video>
-        <canvas id="hand-canvas"></canvas>
-    </div>
-
-    <!-- Interactive Chord Bar (All Diatonic Chords + Hand Sign Mapping) -->
-    <div id="chord-bar"></div>
-
-    <!-- Heads Up Display -->
-    <div id="hud">
-        ✊ Cmaj7 &bull; ☝️ Dm7 &bull; ✌️ Em7 &bull; 🤟 Fmaj7 &bull; 🖖 G7 &bull; 🖐️ Am7 &bull; 🤙 Bø7 &bull; Tilt Phone to Orbit
     </div>
 
     <!-- Libraries -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://unpkg.com/stats.js@0.17.0/build/stats.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
 
-    <script>
-        // --- Fallback Performance Monitor (in case Stats.js CDN is blocked) ---
-        class FallbackStats {
-            constructor() {
-                this.dom = document.createElement('div');
-                this.dom.style.cssText = 'background:rgba(0,0,0,0.75);color:#0f0;font-family:monospace;font-size:11px;padding:6px 10px;border-radius:8px;border:1px solid rgba(0,255,0,0.3);pointer-events:none;line-height:1.4;';
-                this.frames = 0;
-                this.prevTime = performance.now();
-                this.fps = 60;
-                this.dom.innerHTML = 'FPS: 60<br>MEM: -- MB';
-            }
-            showPanel() {}
-            begin() {}
-            end() {
-                this.frames++;
-                const time = performance.now();
-                if (time >= this.prevTime + 1000) {
-                    this.fps = Math.round((this.frames * 1000) / (time - this.prevTime));
-                    const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : 'N/A';
-                    this.dom.innerHTML = `FPS: ${this.fps}<br>MEM: ${mem}`;
-                    this.prevTime = time;
-                    this.frames = 0;
-                }
-            }
-        }
-
+    <script type="module">
         // --- Configuration ---
         const PARTICLE_COUNT = 15000;
-        const PARTICLE_SIZE = 2.5;
+        const PARTICLE_SIZE = 2.6;
         const GALAXY_RADIUS = 30;
-        const CAM_Z = 60;
+        const CAM_Z = 56;
+
+        // --- All 7 Diatonic Chords mapped to Ergonomic Hand Signs ---
+        const CHORDS = {
+            FIST: {
+                key: 'FIST',
+                shortcut: '1',
+                name: 'Cmaj7 (I)',
+                sign: '✊ Fist',
+                freqs: [261.63, 329.63, 392.00, 493.88],
+                c1: 0x00f260,
+                c2: 0x0575e6
+            },
+            ONE: {
+                key: 'ONE',
+                shortcut: '2',
+                name: 'Dm7 (ii)',
+                sign: '☝️ 1 Finger',
+                freqs: [293.66, 349.23, 440.00, 523.25],
+                c1: 0xff9966,
+                c2: 0xff5e62
+            },
+            TWO: {
+                key: 'TWO',
+                shortcut: '3',
+                name: 'Em7 (iii)',
+                sign: '✌️ Peace',
+                freqs: [329.63, 392.00, 493.88, 587.33],
+                c1: 0x00c6ff,
+                c2: 0x0072ff
+            },
+            THREE: {
+                key: 'THREE',
+                shortcut: '4',
+                name: 'Fmaj7 (IV)',
+                sign: '🤟 3 Fingers',
+                freqs: [349.23, 440.00, 523.25, 659.25],
+                c1: 0xf7971e,
+                c2: 0xffd200
+            },
+            FOUR: {
+                key: 'FOUR',
+                shortcut: '5',
+                name: 'G7 (V)',
+                sign: '🖖 4 Fingers',
+                freqs: [392.00, 493.88, 587.33, 698.46],
+                c1: 0xf953c6,
+                c2: 0xb91d73
+            },
+            OPEN: {
+                key: 'OPEN',
+                shortcut: '6',
+                name: 'Am7 (vi)',
+                sign: '🖐️ Open Hand',
+                freqs: [220.00, 261.63, 329.63, 392.00],
+                c1: 0x8e2de2,
+                c2: 0x4a00e0
+            },
+            SHAKA: {
+                key: 'SHAKA',
+                shortcut: '7',
+                name: 'Bm7b5 (vii°)',
+                sign: '👍 / 🤙 Thumb/Shaka',
+                freqs: [246.94, 293.66, 349.23, 440.00],
+                c1: 0x11998e,
+                c2: 0x38ef7d
+            }
+        };
 
         // --- Globals ---
         let scene, camera, renderer, fpsStats, memStats;
         let particles, geometry, material;
-        let positions, velocities, colors;
+        let positions, velocities, colors, targetColors, baseRadii, baseAngles;
         let mouse = new THREE.Vector2();
         let raycaster = new THREE.Raycaster();
         let width, height;
         let clock = new THREE.Clock();
 
-        // Gyroscope Data
-        let deviceOrientation = { alpha: 0, beta: 0, gamma: 0 };
-        let targetCamX = 0;
-        let targetCamY = 0;
+        // Camera Orbit (Gyroscope + Desktop Mouse Parallax)
+        let deviceOrientation = { beta: 20, gamma: 0 };
+        let pointerNdc = { x: 0, y: 0 };
+        let hasPointerMoved = false;
         let hasGyro = false;
 
-        // --- Synthesizer & Chord Definitions (All 7 Diatonic Chords in C Major) ---
+        // Web Audio Polyphonic Synthesizer
         let audioCtx = null;
+        let masterGain = null;
+        let filterNode = null;
         let analyser = null;
         let freqData = null;
-        let masterGain = null;
         let activeVoices = [];
         let currentChordKey = null;
-        let handPulseFactor = 0;
 
-        const CHORDS = {
-            'FIST': {
-                sign: '✊ Fist (I)',
-                name: 'C Major 7',
-                short: 'Cmaj7',
-                notes: [261.63, 329.63, 392.00, 493.88], // C4, E4, G4, B4
-                colorA: 0x00f260,
-                colorB: 0x0575e6
-            },
-            'ONE': {
-                sign: '☝️ 1 Finger (ii)',
-                name: 'D Minor 7',
-                short: 'Dm7',
-                notes: [293.66, 349.23, 440.00, 523.25], // D4, F4, A4, C5
-                colorA: 0xff512f,
-                colorB: 0xdd2476
-            },
-            'PEACE': {
-                sign: '✌️ Peace (iii)',
-                name: 'E Minor 7',
-                short: 'Em7',
-                notes: [329.63, 392.00, 493.88, 587.33], // E4, G4, B4, D5
-                colorA: 0x8e2de2,
-                colorB: 0x4a00e0
-            },
-            'THREE': {
-                sign: '🤟 3 Fingers (IV)',
-                name: 'F Major 7',
-                short: 'Fmaj7',
-                notes: [349.23, 440.00, 523.25, 659.25], // F4, A4, C5, E5
-                colorA: 0xf7971e,
-                colorB: 0xffd200
-            },
-            'FOUR': {
-                sign: '🖖 4 Fingers (V)',
-                name: 'G Dominant 7',
-                short: 'G7',
-                notes: [392.00, 493.88, 587.33, 698.46], // G4, B4, D5, F5
-                colorA: 0x00c6ff,
-                colorB: 0x0072ff
-            },
-            'OPEN': {
-                sign: '🖐️ Open Hand (vi)',
-                name: 'A Minor 7',
-                short: 'Am7',
-                notes: [220.00, 261.63, 329.63, 392.00], // A3, C4, E4, G4
-                colorA: 0xf953c6,
-                colorB: 0xb91d73
-            },
-            'SHAKA': {
-                sign: '🤙 Shaka (vii°)',
-                name: 'B Half-Dim 7',
-                short: 'Bm7b5',
-                notes: [246.94, 293.66, 349.23, 440.00], // B3, D4, F4, A4
-                colorA: 0x11998e,
-                colorB: 0x38ef7d
+        // MediaPipe HandLandmarker State
+        let handLandmarker = null;
+        let webcamRunning = false;
+        let lastVideoTime = -1;
+        let candidateSign = null;
+        let candidateFrames = 0;
+        const STABILITY_THRESHOLD = 4;
+
+        // Simulated Demo Skeleton State (used if iframe blocks webcam permission)
+        let demoSkeletonMode = false;
+        let demoLandmarks = null;
+
+        // Fallback FPS/Memory Monitor
+        class FallbackStats {
+            constructor(mode) {
+                this.mode = mode;
+                this.frames = 0;
+                this.prevTime = performance.now();
+                this.dom = document.createElement('div');
+                this.dom.style.cssText = 'background:rgba(10,14,24,0.78);color:#00f260;font:bold 11px monospace;padding:5px 8px;border-radius:6px;border:1px solid rgba(0,242,96,0.3);';
+                this.dom.textContent = mode === 0 ? '60 FPS' : 'MEM --';
             }
-        };
-
-        function initAudio() {
-            if (audioCtx) return;
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            audioCtx = new AudioContext();
-
-            masterGain = audioCtx.createGain();
-            masterGain.gain.value = 0.22;
-
-            // Warm Lowpass Filter
-            const filter = audioCtx.createBiquadFilter();
-            filter.type = 'lowpass';
-            filter.frequency.value = 1800;
-            filter.Q.value = 2.0;
-
-            analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 64;
-            freqData = new Uint8Array(analyser.frequencyBinCount);
-
-            masterGain.connect(filter);
-            filter.connect(analyser);
-            analyser.connect(audioCtx.destination);
-        }
-
-        function stopCurrentChord() {
-            if (!audioCtx || activeVoices.length === 0) return;
-            const now = audioCtx.currentTime;
-            activeVoices.forEach(voice => {
-                try {
-                    voice.gain.gain.cancelScheduledValues(now);
-                    voice.gain.gain.setValueAtTime(voice.gain.gain.value, now);
-                    voice.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
-                    voice.osc1.stop(now + 0.36);
-                    voice.osc2.stop(now + 0.36);
-                } catch (e) {}
-            });
-            activeVoices = [];
-        }
-
-        function triggerChord(chordKey, handNdc = null) {
-            if (!audioCtx) initAudio();
-            if (audioCtx.state === 'suspended') audioCtx.resume();
-
-            const chord = CHORDS[chordKey];
-            if (!chord) return;
-
-            // Update UI Pills
-            document.querySelectorAll('.chord-pill').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.key === chordKey);
-            });
-
-            const chordNameEl = document.getElementById('chord-name');
-            const signLabelEl = document.getElementById('hand-sign-label');
-            if (chordNameEl) chordNameEl.textContent = chord.name;
-            if (signLabelEl) signLabelEl.textContent = chord.sign;
-
-            // Only re-attack synth if chord changed
-            if (currentChordKey !== chordKey) {
-                stopCurrentChord();
-                currentChordKey = chordKey;
-
-                const now = audioCtx.currentTime;
-                chord.notes.forEach((freq, idx) => {
-                    const osc1 = audioCtx.createOscillator();
-                    const osc2 = audioCtx.createOscillator();
-                    const voiceGain = audioCtx.createGain();
-
-                    // Lush detuned sawtooth + triangle pad synth
-                    osc1.type = 'triangle';
-                    osc2.type = 'sawtooth';
-                    osc1.frequency.setValueAtTime(freq, now);
-                    osc2.frequency.setValueAtTime(freq * 1.004, now); // Slight chorus detune
-
-                    const subMix = audioCtx.createGain();
-                    subMix.gain.value = 0.25; // Tame sawtooth harmonics
-
-                    voiceGain.gain.setValueAtTime(0.001, now);
-                    voiceGain.gain.exponentialRampToValueAtTime(0.28 / chord.notes.length, now + 0.08 + idx * 0.02);
-
-                    osc1.connect(voiceGain);
-                    osc2.connect(subMix);
-                    subMix.connect(voiceGain);
-                    voiceGain.connect(masterGain);
-
-                    osc1.start(now);
-                    osc2.start(now);
-
-                    activeVoices.push({ osc1, osc2, gain: voiceGain });
-                });
-
-                // Shift particle colors & trigger harmonic shockwave
-                recolorParticles(chord.colorA, chord.colorB);
-                explode(handNdc || new THREE.Vector2(0, 0), 2.4);
-                handPulseFactor = 1.0;
+            begin() {}
+            end() {
+                this.frames++;
+                const time = performance.now();
+                if (time >= this.prevTime + 1000) {
+                    if (this.mode === 0) {
+                        const fps = Math.round((this.frames * 1000) / (time - this.prevTime));
+                        this.dom.textContent = `${fps} FPS`;
+                    } else if (performance.memory) {
+                        const mb = Math.round(performance.memory.usedJSHeapSize / 1048576);
+                        this.dom.textContent = `${mb} MB`;
+                    }
+                    this.frames = 0;
+                    this.prevTime = time;
+                }
             }
-        }
-
-        function recolorParticles(hex1, hex2) {
-            if (!geometry) return;
-            const colorAttr = geometry.attributes.color;
-            const colArray = colorAttr.array;
-            const c1 = new THREE.Color(hex1);
-            const c2 = new THREE.Color(hex2);
-            const c3 = new THREE.Color(0xffffff);
-
-            for (let i = 0; i < PARTICLE_COUNT; i++) {
-                const ix = i * 3;
-                const px = positions[ix];
-                const pz = positions[ix + 2];
-                const dist = Math.min(1, Math.sqrt(px * px + pz * pz) / GALAXY_RADIUS);
-                const mixed = c1.clone().lerp(c2, dist);
-                if (i % 7 === 0) mixed.lerp(c3, 0.35);
-
-                colArray[ix] = mixed.r;
-                colArray[ix + 1] = mixed.g;
-                colArray[ix + 2] = mixed.b;
-            }
-            colorAttr.needsUpdate = true;
         }
 
         // --- Initialization ---
         function init() {
-            // Safely locate or create containers to prevent null appendChild errors
-            let container = document.getElementById('canvas-container');
-            if (!container) {
-                container = document.createElement('div');
-                container.id = 'canvas-container';
-                document.body.appendChild(container);
-            }
-
-            let statsContainer = document.getElementById('stats-container');
-            if (!statsContainer) {
-                statsContainer = document.createElement('div');
-                statsContainer.id = 'stats-container';
-                document.body.appendChild(statsContainer);
-            }
-
-            width = window.innerWidth;
-            height = window.innerHeight;
+            const container = document.getElementById('canvas-container');
+            const stage = document.getElementById('particle-stage');
+            width = stage ? stage.clientWidth : window.innerWidth;
+            height = stage ? stage.clientHeight : Math.floor(window.innerHeight * 0.5);
 
             // Scene Setup
             scene = new THREE.Scene();
-            scene.fog = new THREE.FogExp2(0x050505, 0.02);
+            scene.fog = new THREE.FogExp2(0x050508, 0.016);
 
-            camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
+            camera = new THREE.PerspectiveCamera(70, width / height, 0.1, 1000);
             camera.position.z = CAM_Z;
 
             // Renderer Setup
             renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
             renderer.setSize(width, height);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
             container.appendChild(renderer.domElement);
 
-            // Stats Setup (FPS + Memory panels with automatic fallback)
+            // Stats Setup (FPS + Memory)
+            const statsContainer = document.getElementById('stats-container');
             if (typeof Stats !== 'undefined') {
                 fpsStats = new Stats();
-                fpsStats.showPanel(0); // 0: FPS
+                fpsStats.showPanel(0);
                 fpsStats.dom.style.position = 'relative';
                 statsContainer.appendChild(fpsStats.dom);
 
                 memStats = new Stats();
-                memStats.showPanel(2); // 2: MB Memory
+                memStats.showPanel(2);
                 memStats.dom.style.position = 'relative';
                 statsContainer.appendChild(memStats.dom);
             } else {
-                fpsStats = new FallbackStats();
+                fpsStats = new FallbackStats(0);
                 statsContainer.appendChild(fpsStats.dom);
+                memStats = new FallbackStats(2);
+                statsContainer.appendChild(memStats.dom);
             }
 
-            // Create Galaxy
+            // Build Galaxy & Interactive Chord Bar
             createParticles();
             buildChordBar();
 
             // Event Listeners
             window.addEventListener('resize', onWindowResize, false);
-            window.addEventListener('touchstart', onTouch, { passive: false });
-            window.addEventListener('mousedown', onTouch, false);
 
-            const startBtn = document.getElementById('start-btn');
-            if (startBtn) {
-                startBtn.addEventListener('click', requestPermissions);
+            if (stage) {
+                stage.addEventListener('mousemove', (e) => {
+                    const rect = stage.getBoundingClientRect();
+                    pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                    pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                    hasPointerMoved = true;
+                }, false);
+
+                stage.addEventListener('touchstart', onTouch, { passive: false });
+                stage.addEventListener('mousedown', onTouch, false);
             }
+
+            // Keyboard Shortcuts (Keys 1-7 for Chords, Space to Stop)
+            window.addEventListener('keydown', (e) => {
+                if (e.repeat) return;
+                const chordEntry = Object.values(CHORDS).find(c => c.shortcut === e.key);
+                if (chordEntry) {
+                    const ndc = new THREE.Vector2(pointerNdc.x || 0, pointerNdc.y || 0);
+                    triggerChord(chordEntry.key, ndc, true);
+                } else if (e.code === 'Space') {
+                    e.preventDefault();
+                    stopChord();
+                }
+            });
         }
 
         function buildChordBar() {
             const bar = document.getElementById('chord-bar');
             if (!bar) return;
-            Object.entries(CHORDS).forEach(([key, data]) => {
-                const btn = document.createElement('button');
-                btn.className = 'chord-pill';
-                btn.dataset.key = key;
-                btn.textContent = `${data.sign.split(' ')[0]} ${data.short}`;
-                btn.addEventListener('click', (e) => {
+            Object.values(CHORDS).forEach((chord) => {
+                const pill = document.createElement('button');
+                pill.className = 'chord-pill';
+                pill.dataset.chordKey = chord.key;
+                pill.textContent = `${chord.sign.split(' ')[0]} ${chord.name.split(' ')[0]} [${chord.shortcut}]`;
+                pill.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    triggerChord(key);
+                    triggerChord(chord.key, new THREE.Vector2(0, 0), true);
                 });
-                bar.appendChild(btn);
+                bar.appendChild(pill);
             });
         }
 
@@ -579,45 +562,42 @@
             positions = new Float32Array(PARTICLE_COUNT * 3);
             velocities = new Float32Array(PARTICLE_COUNT * 3);
             colors = new Float32Array(PARTICLE_COUNT * 3);
+            targetColors = new Float32Array(PARTICLE_COUNT * 3);
+            baseRadii = new Float32Array(PARTICLE_COUNT);
+            baseAngles = new Float32Array(PARTICLE_COUNT);
 
             const color1 = new THREE.Color(0x00f260);
             const color2 = new THREE.Color(0x0575e6);
-            const color3 = new THREE.Color(0x8e44ad);
 
             for (let i = 0; i < PARTICLE_COUNT; i++) {
                 const angle = Math.random() * Math.PI * 2;
-                const radius = Math.random() * GALAXY_RADIUS;
-                const spiralOffset = radius * 0.5;
+                const radius = Math.pow(Math.random(), 0.75) * GALAXY_RADIUS;
+                const spiralOffset = radius * 0.45;
 
-                positions[i * 3] = Math.cos(angle + spiralOffset) * radius;
-                positions[i * 3 + 1] = (Math.random() - 0.5) * 4;
-                positions[i * 3 + 2] = Math.sin(angle + spiralOffset) * radius;
+                baseRadii[i] = radius;
+                baseAngles[i] = angle + spiralOffset;
 
-                velocities[i * 3] = 0;
-                velocities[i * 3 + 1] = 0;
-                velocities[i * 3 + 2] = 0;
+                positions[i * 3] = Math.cos(baseAngles[i]) * radius;
+                positions[i * 3 + 1] = (Math.random() - 0.5) * 3.5;
+                positions[i * 3 + 2] = Math.sin(baseAngles[i]) * radius;
 
                 const mixedColor = color1.clone().lerp(color2, radius / GALAXY_RADIUS);
-                if (Math.random() > 0.8) mixedColor.lerp(color3, 0.5);
-
-                colors[i * 3] = mixedColor.r;
-                colors[i * 3 + 1] = mixedColor.g;
-                colors[i * 3 + 2] = mixedColor.b;
+                colors[i * 3] = targetColors[i * 3] = mixedColor.r;
+                colors[i * 3 + 1] = targetColors[i * 3 + 1] = mixedColor.g;
+                colors[i * 3 + 2] = targetColors[i * 3 + 2] = mixedColor.b;
             }
 
             geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
             geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-            const sprite = getSprite();
-
             material = new THREE.PointsMaterial({
                 size: PARTICLE_SIZE,
-                map: sprite,
+                map: getSprite(),
                 vertexColors: true,
                 blending: THREE.AdditiveBlending,
                 depthWrite: false,
                 transparent: true,
-                opacity: 0.8
+                opacity: 0.88
             });
 
             particles = new THREE.Points(geometry, material);
@@ -628,17 +608,191 @@
             const canvas = document.createElement('canvas');
             canvas.width = 32;
             canvas.height = 32;
-            const context = canvas.getContext('2d');
-            const gradient = context.createRadialGradient(16, 16, 0, 16, 16, 16);
-            gradient.addColorStop(0, 'rgba(255,255,255,1)');
-            gradient.addColorStop(0.2, 'rgba(255,255,255,0.8)');
-            gradient.addColorStop(0.5, 'rgba(255,255,255,0.2)');
-            gradient.addColorStop(1, 'rgba(0,0,0,0)');
-            context.fillStyle = gradient;
-            context.fillRect(0, 0, 32, 32);
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+            grad.addColorStop(0, 'rgba(255,255,255,1)');
+            grad.addColorStop(0.25, 'rgba(255,255,255,0.85)');
+            grad.addColorStop(0.55, 'rgba(255,255,255,0.25)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 32, 32);
             const texture = new THREE.Texture(canvas);
             texture.needsUpdate = true;
             return texture;
+        }
+
+        // --- Web Audio Polyphonic Chord Synthesizer ---
+        function initAudio() {
+            if (audioCtx) {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                return;
+            }
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+
+            filterNode = audioCtx.createBiquadFilter();
+            filterNode.type = 'lowpass';
+            filterNode.frequency.setValueAtTime(1600, audioCtx.currentTime);
+            filterNode.Q.setValueAtTime(2.5, audioCtx.currentTime);
+
+            masterGain = audioCtx.createGain();
+            masterGain.gain.setValueAtTime(0.28, audioCtx.currentTime);
+
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 128;
+            freqData = new Uint8Array(analyser.frequencyBinCount);
+
+            filterNode.connect(masterGain);
+            masterGain.connect(analyser);
+            analyser.connect(audioCtx.destination);
+        }
+
+        function stopChord() {
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            activeVoices.forEach(({ osc1, osc2, gain }) => {
+                try {
+                    gain.gain.cancelScheduledValues(now);
+                    gain.gain.setValueAtTime(gain.gain.value, now);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+                    osc1.stop(now + 0.36);
+                    osc2.stop(now + 0.36);
+                } catch (_) {}
+            });
+            activeVoices = [];
+            currentChordKey = null;
+
+            document.querySelectorAll('.chord-pill').forEach(p => p.classList.remove('active'));
+            document.getElementById('chord-name').textContent = 'IDLE';
+            document.getElementById('hand-sign-label').textContent = 'Show Hand Sign';
+        }
+
+        function triggerChord(chordKey, ndcOrigin = new THREE.Vector2(0, 0), generateDemoHand = false) {
+            const chord = CHORDS[chordKey];
+            if (!chord) return;
+
+            initAudio();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            const now = audioCtx.currentTime;
+
+            // Fade out previous chord voices smoothly
+            activeVoices.forEach(({ osc1, osc2, gain }) => {
+                try {
+                    gain.gain.cancelScheduledValues(now);
+                    gain.gain.setValueAtTime(gain.gain.value, now);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+                    osc1.stop(now + 0.46);
+                    osc2.stop(now + 0.46);
+                } catch (_) {}
+            });
+            activeVoices = [];
+
+            // Spawn lush detuned polyphonic pad oscillators for every note in the chord
+            chord.freqs.forEach((freq) => {
+                const voiceGain = audioCtx.createGain();
+                voiceGain.gain.setValueAtTime(0.0001, now);
+                voiceGain.gain.exponentialRampToValueAtTime(0.16, now + 0.14);
+
+                const osc1 = audioCtx.createOscillator();
+                osc1.type = 'triangle';
+                osc1.frequency.setValueAtTime(freq, now);
+
+                const osc2 = audioCtx.createOscillator();
+                osc2.type = 'sawtooth';
+                osc2.frequency.setValueAtTime(freq * 1.004, now);
+
+                const subGain = audioCtx.createGain();
+                subGain.gain.setValueAtTime(0.25, now);
+
+                osc1.connect(voiceGain);
+                osc2.connect(subGain);
+                subGain.connect(voiceGain);
+                voiceGain.connect(filterNode);
+
+                osc1.start(now);
+                osc2.start(now);
+                activeVoices.push({ osc1, osc2, gain: voiceGain });
+            });
+
+            filterNode.frequency.cancelScheduledValues(now);
+            filterNode.frequency.setValueAtTime(600, now);
+            filterNode.frequency.exponentialRampToValueAtTime(2400, now + 0.25);
+
+            currentChordKey = chordKey;
+
+            // Update Glassmorphism Status Readout & Active Pill
+            const c1 = new THREE.Color(chord.c1);
+            const c2 = new THREE.Color(chord.c2);
+            const hexString = `#${c1.getHexString()}`;
+
+            const chordNameEl = document.getElementById('chord-name');
+            const signLabelEl = document.getElementById('hand-sign-label');
+            const statusBox = document.getElementById('synth-status');
+
+            chordNameEl.textContent = chord.name;
+            chordNameEl.style.color = hexString;
+            signLabelEl.textContent = chord.sign;
+            statusBox.style.borderColor = hexString;
+
+            document.querySelectorAll('.chord-pill').forEach(pill => {
+                pill.classList.toggle('active', pill.dataset.chordKey === chordKey);
+            });
+
+            // Shift Galaxy Target Color Palette
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                const t = baseRadii[i] / GALAXY_RADIUS;
+                const mixed = c1.clone().lerp(c2, t);
+                targetColors[i * 3] = mixed.r;
+                targetColors[i * 3 + 1] = mixed.g;
+                targetColors[i * 3 + 2] = mixed.b;
+            }
+
+            // If webcam isn't streaming (e.g., sandboxed preview), synthesize matching hand landmarks
+            if (demoSkeletonMode && generateDemoHand) {
+                demoLandmarks = createSyntheticHandLandmarks(chordKey);
+            }
+
+            // Trigger Particle Shockwave
+            explode(ndcOrigin, 1.5);
+        }
+
+        // --- Synthetic Hand Landmarks for Sandboxed Preview Fallback ---
+        function createSyntheticHandLandmarks(chordKey) {
+            const fingerStates = {
+                FIST:  { thumb: false, index: false, middle: false, ring: false, pinky: false },
+                ONE:   { thumb: false, index: true,  middle: false, ring: false, pinky: false },
+                TWO:   { thumb: false, index: true,  middle: true,  ring: false, pinky: false },
+                THREE: { thumb: false, index: true,  middle: true,  ring: true,  pinky: false },
+                FOUR:  { thumb: false, index: true,  middle: true,  ring: true,  pinky: true  },
+                OPEN:  { thumb: true,  index: true,  middle: true,  ring: true,  pinky: true  },
+                SHAKA: { thumb: true,  index: false, middle: false, ring: false, pinky: true  }
+            }[chordKey] || { thumb: true, index: true, middle: true, ring: true, pinky: true };
+
+            const cx = 0.5, wy = 0.78;
+            const pts = new Array(21);
+            pts[0] = { x: cx, y: wy };
+
+            // Thumb
+            const tExt = fingerStates.thumb;
+            pts[1] = { x: cx - 0.06, y: wy - 0.05 };
+            pts[2] = { x: cx - 0.11, y: wy - 0.11 };
+            pts[3] = { x: cx - (tExt ? 0.16 : 0.09), y: wy - (tExt ? 0.17 : 0.13) };
+            pts[4] = { x: cx - (tExt ? 0.21 : 0.05), y: wy - (tExt ? 0.22 : 0.13) };
+
+            const buildFinger = (baseIdx, baseX, baseY, extended) => {
+                pts[baseIdx]     = { x: baseX, y: baseY };
+                pts[baseIdx + 1] = { x: baseX * 1.02 - 0.01, y: baseY - (extended ? 0.10 : 0.04) };
+                pts[baseIdx + 2] = { x: baseX * 1.03 - 0.015, y: baseY - (extended ? 0.19 : 0.01) };
+                pts[baseIdx + 3] = { x: baseX * 1.04 - 0.02, y: baseY - (extended ? 0.28 : -0.03) };
+            };
+
+            buildFinger(5,  cx - 0.06, wy - 0.18, fingerStates.index);
+            buildFinger(9,  cx - 0.02, wy - 0.20, fingerStates.middle);
+            buildFinger(13, cx + 0.02, wy - 0.19, fingerStates.ring);
+            buildFinger(17, cx + 0.06, wy - 0.17, fingerStates.pinky);
+
+            return { landmarks: pts, fingers: fingerStates };
         }
 
         // --- Animation Loop ---
@@ -649,27 +803,26 @@
 
             const time = clock.getElapsedTime();
 
-            // Audio reactivity level
-            let audioEnergy = 0;
+            // Sample Audio Spectrum for Reactivity
+            let bassEnergy = 0;
+            let trebleEnergy = 0;
             if (analyser && freqData) {
                 analyser.getByteFrequencyData(freqData);
-                let sum = 0;
-                for (let j = 0; j < freqData.length; j++) sum += freqData[j];
-                audioEnergy = sum / (freqData.length * 255);
+                for (let i = 0; i < 12; i++) bassEnergy += freqData[i];
+                for (let i = 12; i < 36; i++) trebleEnergy += freqData[i];
+                bassEnergy = (bassEnergy / (12 * 255));
+                trebleEnergy = (trebleEnergy / (24 * 255));
             }
 
-            // Pulse particle size with synth output
-            if (material) {
-                material.size = PARTICLE_SIZE + audioEnergy * 3.5 + handPulseFactor * 1.5;
-                handPulseFactor *= 0.92;
-            }
+            // Rotate Galaxy faster when a chord is active
+            particles.rotation.y = time * (0.06 + bassEnergy * 0.22);
+            material.size = PARTICLE_SIZE + bassEnergy * 2.2;
 
-            // 1. Rotate entire system (accelerates gently with audio energy)
-            particles.rotation.y += 0.004 + audioEnergy * 0.025;
-
-            // 2. Physics Simulation
+            // Particle Physics & Audio-Reactive Harmonic Wave
             const posAttr = geometry.attributes.position;
-            const positionsArray = posAttr.array;
+            const colAttr = geometry.attributes.color;
+            const posArr = posAttr.array;
+            const colArr = colAttr.array;
             const damping = 0.94;
 
             for (let i = 0; i < PARTICLE_COUNT; i++) {
@@ -677,60 +830,105 @@
                 const iy = i * 3 + 1;
                 const iz = i * 3 + 2;
 
-                let vx = velocities[ix];
-                let vy = velocities[iy];
-                let vz = velocities[iz];
+                let vx = velocities[ix] * damping;
+                let vy = velocities[iy] * damping;
+                let vz = velocities[iz] * damping;
 
-                positionsArray[ix] += vx;
-                positionsArray[iy] += vy;
-                positionsArray[iz] += vz;
+                posArr[ix] += vx;
+                posArr[iy] += vy;
+                posArr[iz] += vz;
 
-                vx *= damping;
-                vy *= damping;
-                vz *= damping;
+                const wave = Math.sin(baseRadii[i] * 0.45 - time * 5.0) * bassEnergy * 3.8;
+                posArr[iy] += (wave - posArr[iy]) * 0.04;
 
-                // Harmonic wave ripple on Y-axis driven by synth audio
-                const radialDist = Math.sqrt(positionsArray[ix] * positionsArray[ix] + positionsArray[iz] * positionsArray[iz]);
-                const waveTargetY = Math.sin(radialDist * 0.35 - time * 4.0) * audioEnergy * 4.5;
-                positionsArray[iy] += (waveTargetY - positionsArray[iy]) * 0.04;
+                const targetX = Math.cos(baseAngles[i]) * baseRadii[i];
+                const targetZ = Math.sin(baseAngles[i]) * baseRadii[i];
+                posArr[ix] += (targetX - posArr[ix]) * 0.012;
+                posArr[iz] += (targetZ - posArr[iz]) * 0.012;
 
                 velocities[ix] = vx;
                 velocities[iy] = vy;
                 velocities[iz] = vz;
+
+                colArr[ix] += (targetColors[ix] - colArr[ix]) * 0.06;
+                colArr[iy] += (targetColors[iy] - colArr[iy]) * 0.06;
+                colArr[iz] += (targetColors[iz] - colArr[iz]) * 0.06;
             }
 
             posAttr.needsUpdate = true;
+            colAttr.needsUpdate = true;
 
-            // 3. Camera Gyro Control (Preserved tilt interaction)
-            if (hasGyro && deviceOrientation.beta !== null && deviceOrientation.gamma !== null) {
-                let beta = Math.max(-45, Math.min(45, deviceOrientation.beta));
-                let gamma = Math.max(-45, Math.min(45, deviceOrientation.gamma));
+            // Gyroscope Tilt + Desktop Mouse Orbit Control
+            if (hasGyro) {
+                const beta = Math.max(-45, Math.min(45, deviceOrientation.beta || 0));
+                const gamma = Math.max(-45, Math.min(45, deviceOrientation.gamma || 0));
 
-                targetCamX = (gamma / 45) * 24;
-                targetCamY = (beta / 45) * 24;
+                const targetCamX = (gamma / 45) * 28;
+                const targetCamY = (beta / 45) * 26;
+
+                camera.position.x += (targetCamX - camera.position.x) * 0.06;
+                camera.position.y += (targetCamY - camera.position.y) * 0.06;
+                camera.lookAt(scene.position);
+            } else if (hasPointerMoved) {
+                const targetCamX = pointerNdc.x * 26;
+                const targetCamY = pointerNdc.y * 22;
 
                 camera.position.x += (targetCamX - camera.position.x) * 0.06;
                 camera.position.y += (targetCamY - camera.position.y) * 0.06;
                 camera.lookAt(scene.position);
             } else {
-                camera.position.x = Math.sin(time * 0.2) * 10;
-                camera.position.y = Math.cos(time * 0.3) * 10;
+                camera.position.x = Math.sin(time * 0.25) * 12;
+                camera.position.y = Math.cos(time * 0.35) * 10 + 6;
                 camera.lookAt(scene.position);
             }
 
-            renderer.render(scene, camera);
+            // Render simulated demo skeleton in top grid if camera is blocked by preview iframe
+            if (demoSkeletonMode) {
+                renderDemoSkeleton(time);
+            }
 
+            renderer.render(scene, camera);
             if (fpsStats) fpsStats.end();
             if (memStats) memStats.end();
         }
 
+        function renderDemoSkeleton(time) {
+            const handCanvas = document.getElementById('hand-canvas');
+            const stage = document.getElementById('webcam-stage');
+            if (!handCanvas || !stage) return;
+
+            if (handCanvas.width !== stage.clientWidth || handCanvas.height !== stage.clientHeight) {
+                handCanvas.width = stage.clientWidth;
+                handCanvas.height = stage.clientHeight;
+            }
+
+            const ctx = handCanvas.getContext('2d');
+            ctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+            const data = demoLandmarks || createSyntheticHandLandmarks('OPEN');
+            const activeColor = (currentChordKey && CHORDS[currentChordKey])
+                ? `#${CHORDS[currentChordKey].c1.toString(16).padStart(6, '0')}`
+                : '#00f260';
+
+            // Subtle breathing sway
+            const swayX = Math.sin(time * 1.6) * 0.015;
+            const swayY = Math.cos(time * 1.2) * 0.015;
+            const animatedPts = data.landmarks.map(p => ({
+                x: p.x + swayX,
+                y: p.y + swayY
+            }));
+
+            drawHandSkeleton(ctx, animatedPts, handCanvas.width, handCanvas.height, activeColor, data.fingers);
+        }
+
         // --- Interaction Logic ---
         function onTouch(event) {
-            if (event.target && (event.target.id === 'start-btn' || event.target.classList.contains('chord-pill'))) return;
+            const stage = document.getElementById('particle-stage');
+            if (!stage) return;
+            if (event.target.closest('#chord-bar') || event.target.closest('#ui-layer')) return;
             if (event.type === 'touchstart') event.preventDefault();
 
-            if (!audioCtx) initAudio();
-            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            initAudio();
 
             let clientX, clientY;
             if (event.changedTouches) {
@@ -741,22 +939,23 @@
                 clientY = event.clientY;
             }
 
-            mouse.x = (clientX / window.innerWidth) * 2 - 1;
-            mouse.y = -(clientY / window.innerHeight) * 2 + 1;
+            const rect = stage.getBoundingClientRect();
+            mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
-            explode(mouse, 2.0);
+            explode(mouse, 1.35);
         }
 
-        function explode(ndc, forceMultiplier = 2.0) {
+        function explode(ndc, strengthMultiplier = 1.0) {
             raycaster.setFromCamera(ndc, camera);
             const rayDir = raycaster.ray.direction;
             const rayOrigin = raycaster.ray.origin;
             const distanceToCenter = camera.position.length();
-            const explosionPoint = new THREE.Vector3().copy(rayOrigin).add(rayDir.multiplyScalar(distanceToCenter - 10));
+            const explosionPoint = new THREE.Vector3().copy(rayOrigin).add(rayDir.multiplyScalar(distanceToCenter - 8));
 
-            const positionsArray = geometry.attributes.position.array;
+            const posArr = geometry.attributes.position.array;
             const explosionRadius = 18;
-            const explosionForce = forceMultiplier;
+            const explosionForce = 2.1 * strengthMultiplier;
 
             const cosR = Math.cos(-particles.rotation.y);
             const sinR = Math.sin(-particles.rotation.y);
@@ -766,16 +965,15 @@
 
             for (let i = 0; i < PARTICLE_COUNT; i++) {
                 const ix = i * 3;
-                const dx = positionsArray[ix] - localExX;
-                const dy = positionsArray[ix + 1] - localExY;
-                const dz = positionsArray[ix + 2] - localExZ;
+                const dx = posArr[ix] - localExX;
+                const dy = posArr[ix + 1] - localExY;
+                const dz = posArr[ix + 2] - localExZ;
                 const distSq = dx * dx + dy * dy + dz * dz;
 
                 if (distSq < explosionRadius * explosionRadius) {
                     const dist = Math.sqrt(distSq);
                     const force = (1.0 - dist / explosionRadius) * explosionForce;
-
-                    if (dist > 0) {
+                    if (dist > 0.001) {
                         velocities[ix] += (dx / dist) * force;
                         velocities[ix + 1] += (dy / dist) * force;
                         velocities[ix + 2] += (dz / dist) * force;
@@ -784,143 +982,254 @@
             }
         }
 
-        // --- Hand Sign Recognition (MediaPipe Hands) ---
-        function classifyHandSign(landmarks) {
-            // Check extended fingers by comparing tip Y to PIP joint Y (in normalized image coords, smaller Y is higher)
-            const indexUp = landmarks[8].y < landmarks[6].y;
-            const middleUp = landmarks[12].y < landmarks[10].y;
-            const ringUp = landmarks[16].y < landmarks[14].y;
-            const pinkyUp = landmarks[20].y < landmarks[18].y;
-
-            // Thumb extended horizontally away from palm center (landmark 9)
-            const thumbExtended = Math.abs(landmarks[4].x - landmarks[9].x) > Math.abs(landmarks[3].x - landmarks[9].x) * 1.15;
-
-            const upCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
-
-            // Shaka sign: Thumb + Pinky extended, middle 3 fingers curled
-            if (thumbExtended && pinkyUp && !indexUp && !middleUp && !ringUp) {
-                return 'SHAKA';
-            }
-            // Fist: No fingers up
-            if (upCount === 0 && !thumbExtended) {
-                return 'FIST';
-            }
-            // 1 Finger (Index)
-            if (upCount === 1 && indexUp) {
-                return 'ONE';
-            }
-            // Peace Sign (Index + Middle)
-            if (upCount === 2 && indexUp && middleUp) {
-                return 'PEACE';
-            }
-            // 3 Fingers
-            if (upCount === 3) {
-                return 'THREE';
-            }
-            // 4 Fingers (without thumb)
-            if (upCount === 4 && !thumbExtended) {
-                return 'FOUR';
-            }
-            // Open Hand (all 5)
-            if (upCount === 4 && thumbExtended) {
-                return 'OPEN';
-            }
-            return null;
-        }
-
-        async function initHandTracking() {
-            const videoEl = document.getElementById('input-video');
-            const canvasEl = document.getElementById('hand-canvas');
-            const pipEl = document.getElementById('webcam-pip');
-            if (!videoEl || !canvasEl || typeof Hands === 'undefined') return;
-
-            const ctx = canvasEl.getContext('2d');
-
-            try {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: 'user', width: 320, height: 240 },
-                    audio: false
-                });
-                videoEl.srcObject = stream;
-                await videoEl.play();
-                if (pipEl) pipEl.style.opacity = '1';
-
-                const hands = new Hands({
-                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-                });
-
-                hands.setOptions({
-                    maxNumHands: 1,
-                    modelComplexity: 0, // Fastest for mobile Chrome 60fps
-                    minDetectionConfidence: 0.65,
-                    minTrackingConfidence: 0.6
-                });
-
-                hands.onResults((results) => {
-                    canvasEl.width = videoEl.videoWidth || 320;
-                    canvasEl.height = videoEl.videoHeight || 240;
-                    ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
-
-                    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-                        const landmarks = results.multiHandLandmarks[0];
-
-                        // Draw subtle glowing skeleton in PiP
-                        ctx.fillStyle = '#00f260';
-                        for (const pt of landmarks) {
-                            ctx.beginPath();
-                            ctx.arc(pt.x * canvasEl.width, pt.y * canvasEl.height, 3, 0, Math.PI * 2);
-                            ctx.fill();
-                        }
-
-                        // Map palm center to 3D NDC coordinates (mirrored X)
-                        const palm = landmarks[9];
-                        const ndc = new THREE.Vector2((1 - palm.x) * 2 - 1, -(palm.y * 2 - 1));
-
-                        const sign = classifyHandSign(landmarks);
-                        if (sign) {
-                            triggerChord(sign, ndc);
-                        }
-                    } else if (currentChordKey !== null) {
-                        // Release chord smoothly when hand leaves frame
-                        stopCurrentChord();
-                        currentChordKey = null;
-                        document.querySelectorAll('.chord-pill').forEach(b => b.classList.remove('active'));
-                        const chordNameEl = document.getElementById('chord-name');
-                        const signLabelEl = document.getElementById('hand-sign-label');
-                        if (chordNameEl) chordNameEl.textContent = 'IDLE';
-                        if (signLabelEl) signLabelEl.textContent = 'Show Hand Sign';
-                    }
-                });
-
-                // Process camera frames smoothly without blocking render loop
-                async function detectFrame() {
-                    if (videoEl.readyState >= 2) {
-                        await hands.send({ image: videoEl });
-                    }
-                    requestAnimationFrame(detectFrame);
-                }
-                detectFrame();
-            } catch (err) {
-                console.warn('Camera unavailable or denied; using touch chord bar + tilt mode.', err);
-                const signLabelEl = document.getElementById('hand-sign-label');
-                if (signLabelEl) signLabelEl.textContent = 'Touch Chords Below';
-            }
-        }
-
-        // --- System Logic ---
         function onWindowResize() {
-            width = window.innerWidth;
-            height = window.innerHeight;
+            const stage = document.getElementById('particle-stage');
+            width = stage ? stage.clientWidth : window.innerWidth;
+            height = stage ? stage.clientHeight : Math.floor(window.innerHeight * 0.5);
             camera.aspect = width / height;
             camera.updateProjectionMatrix();
             renderer.setSize(width, height);
         }
 
+        // --- Skeletal Hand Drawing Helper (Full Top Webcam Grid) ---
+        const HAND_CONNECTIONS = [
+            [0, 1], [1, 2], [2, 3], [3, 4],
+            [0, 5], [5, 6], [6, 7], [7, 8],
+            [5, 9], [9, 10], [10, 11], [11, 12],
+            [9, 13], [13, 14], [14, 15], [15, 16],
+            [0, 17], [13, 17], [17, 18], [18, 19], [19, 20]
+        ];
+
+        function drawHandSkeleton(ctx, landmarks, w, h, accentHex, fingerStates) {
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            // 1. Outer Neon Glow Pass for Skeletal Bones
+            ctx.strokeStyle = accentHex;
+            ctx.shadowColor = accentHex;
+            ctx.shadowBlur = 14;
+            ctx.lineWidth = 4.5;
+
+            ctx.beginPath();
+            for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
+                const p1 = landmarks[startIdx];
+                const p2 = landmarks[endIdx];
+                ctx.moveTo(p1.x * w, p1.y * h);
+                ctx.lineTo(p2.x * w, p2.y * h);
+            }
+            ctx.stroke();
+
+            // 2. Crisp White Core Pass inside Bones
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+
+            // 3. Draw Joint Nodes & Highlight Extended Fingertips
+            const tipMap = {
+                4: fingerStates?.thumb,
+                8: fingerStates?.index,
+                12: fingerStates?.middle,
+                16: fingerStates?.ring,
+                20: fingerStates?.pinky
+            };
+
+            landmarks.forEach((pt, idx) => {
+                const x = pt.x * w;
+                const y = pt.y * h;
+                const isTip = idx in tipMap;
+                const isExtended = tipMap[idx];
+
+                ctx.beginPath();
+                ctx.arc(x, y, isTip ? (isExtended ? 7.5 : 4.5) : (idx === 0 ? 6.5 : 3.5), 0, Math.PI * 2);
+                ctx.fillStyle = isExtended ? accentHex : (idx === 0 ? '#00f260' : '#ffffff');
+                ctx.shadowColor = accentHex;
+                ctx.shadowBlur = isExtended ? 14 : 6;
+                ctx.fill();
+
+                if (isExtended) {
+                    ctx.beginPath();
+                    ctx.arc(x, y, 11.5, 0, Math.PI * 2);
+                    ctx.strokeStyle = accentHex;
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
+            });
+
+            ctx.restore();
+        }
+
+        // --- Rotation-Invariant, Distance-Based Hand Sign Classifier ---
+        function dist2D(a, b) {
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            return Math.hypot(dx, dy);
+        }
+
+        function classifyHandSign(landmarks) {
+            const wrist = landmarks[0];
+            const indexMcp = landmarks[5];
+            const pinkyMcp = landmarks[17];
+
+            const indexExt  = dist2D(landmarks[8], wrist)  > dist2D(landmarks[6], wrist)  * 1.12;
+            const middleExt = dist2D(landmarks[12], wrist) > dist2D(landmarks[10], wrist) * 1.12;
+            const ringExt   = dist2D(landmarks[16], wrist) > dist2D(landmarks[14], wrist) * 1.12;
+            const pinkyExt  = dist2D(landmarks[20], wrist) > dist2D(landmarks[18], wrist) * 1.12;
+
+            const thumbOutFromPinky = dist2D(landmarks[4], pinkyMcp) > dist2D(landmarks[3], pinkyMcp) * 1.12;
+            const thumbOutFromIndex = dist2D(landmarks[4], indexMcp) > dist2D(landmarks[2], indexMcp) * 1.18;
+            const thumbExt = thumbOutFromPinky && thumbOutFromIndex;
+
+            const fourCount = (indexExt ? 1 : 0) + (middleExt ? 1 : 0) + (ringExt ? 1 : 0) + (pinkyExt ? 1 : 0);
+            const fingerStates = { thumb: thumbExt, index: indexExt, middle: middleExt, ring: ringExt, pinky: pinkyExt };
+
+            if (fourCount === 0 && !thumbExt) return { key: 'FIST', fingers: fingerStates };
+            if (thumbExt && fourCount === 0) return { key: 'SHAKA', fingers: fingerStates };
+            if (thumbExt && pinkyExt && !indexExt && !middleExt && !ringExt) return { key: 'SHAKA', fingers: fingerStates };
+            if (fourCount === 4 && thumbExt) return { key: 'OPEN', fingers: fingerStates };
+            if (fourCount === 4 && !thumbExt) return { key: 'FOUR', fingers: fingerStates };
+            if (fourCount === 3 || (indexExt && pinkyExt && !middleExt && !ringExt)) return { key: 'THREE', fingers: fingerStates };
+            if (fourCount === 2) return { key: 'TWO', fingers: fingerStates };
+            if (fourCount === 1 && indexExt) return { key: 'ONE', fingers: fingerStates };
+
+            return { key: 'OPEN', fingers: fingerStates };
+        }
+
+        // --- MediaPipe Tasks Vision Hand Tracking Setup ---
+        async function setupHandTracking() {
+            const videoEl = document.getElementById('webcam');
+            const handCanvas = document.getElementById('hand-canvas');
+            const handCtx = handCanvas.getContext('2d');
+            const diagEl = document.getElementById('camera-diagnostic');
+            const stageLabel = document.getElementById('webcam-stage-label');
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                enableDemoFallback('Camera API blocked in preview — Interactive Demo Skeleton Active');
+                return;
+            }
+
+            try {
+                diagEl.textContent = 'Requesting Front Camera...';
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'user',
+                        width: { ideal: 640 },
+                        height: { ideal: 480 }
+                    },
+                    audio: false
+                });
+
+                videoEl.srcObject = stream;
+                await new Promise((resolve) => {
+                    videoEl.onloadedmetadata = () => {
+                        videoEl.play();
+                        resolve();
+                    };
+                });
+
+                diagEl.textContent = 'Loading Hand Skeleton AI Model...';
+
+                const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+                const { HandLandmarker, FilesetResolver } = vision;
+
+                const filesetResolver = await FilesetResolver.forVisionTasks(
+                    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+                );
+
+                handLandmarker = await HandLandmarker.createFromOptions(filesetResolver, {
+                    baseOptions: {
+                        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+                        delegate: 'GPU'
+                    },
+                    runningMode: 'VIDEO',
+                    numHands: 1,
+                    minHandDetectionConfidence: 0.45,
+                    minHandPresenceConfidence: 0.45,
+                    minTrackingConfidence: 0.45
+                });
+
+                diagEl.style.display = 'none';
+                stageLabel.textContent = 'Live Hand Skeleton Active';
+                webcamRunning = true;
+                predictWebcamLoop(videoEl, handCanvas, handCtx);
+            } catch (err) {
+                console.warn('Webcam/MediaPipe unavailable, activating interactive demo skeleton:', err);
+                enableDemoFallback('Preview Sandbox Camera Restricted — Tap Chords [1–7] for Demo Skeleton');
+            }
+        }
+
+        function enableDemoFallback(message) {
+            const diagEl = document.getElementById('camera-diagnostic');
+            const stageLabel = document.getElementById('webcam-stage-label');
+            demoSkeletonMode = true;
+            demoLandmarks = createSyntheticHandLandmarks('OPEN');
+            if (diagEl) {
+                diagEl.style.top = 'auto';
+                diagEl.style.bottom = '12px';
+                diagEl.style.transform = 'translateX(-50%)';
+                diagEl.textContent = message;
+            }
+            if (stageLabel) {
+                stageLabel.textContent = 'Simulated Skeleton Grid';
+            }
+        }
+
+        function predictWebcamLoop(videoEl, handCanvas, handCtx) {
+            if (!webcamRunning) return;
+
+            if (videoEl.readyState >= 2 && videoEl.currentTime !== lastVideoTime) {
+                lastVideoTime = videoEl.currentTime;
+
+                if (handCanvas.width !== videoEl.videoWidth || handCanvas.height !== videoEl.videoHeight) {
+                    handCanvas.width = videoEl.videoWidth;
+                    handCanvas.height = videoEl.videoHeight;
+                }
+
+                handCtx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+                if (handLandmarker) {
+                    const results = handLandmarker.detectForVideo(videoEl, performance.now());
+
+                    if (results && results.landmarks && results.landmarks.length > 0) {
+                        const landmarks = results.landmarks[0];
+                        const classified = classifyHandSign(landmarks);
+                        const activeColor = (currentChordKey && CHORDS[currentChordKey])
+                            ? `#${CHORDS[currentChordKey].c1.toString(16).padStart(6, '0')}`
+                            : '#00f260';
+
+                        drawHandSkeleton(handCtx, landmarks, handCanvas.width, handCanvas.height, activeColor, classified.fingers);
+
+                        const palmX = 1 - landmarks[9].x;
+                        const palmY = landmarks[9].y;
+                        const handNdc = new THREE.Vector2(palmX * 2 - 1, -(palmY * 2 - 1));
+
+                        if (classified.key === candidateSign) {
+                            candidateFrames++;
+                        } else {
+                            candidateSign = classified.key;
+                            candidateFrames = 1;
+                        }
+
+                        if (candidateFrames >= STABILITY_THRESHOLD && classified.key !== currentChordKey) {
+                            triggerChord(classified.key, handNdc, false);
+                        }
+                    } else {
+                        candidateSign = null;
+                        candidateFrames = 0;
+                    }
+                }
+            }
+
+            requestAnimationFrame(() => predictWebcamLoop(videoEl, handCanvas, handCtx));
+        }
+
+        // --- System Permissions & Boot ---
         function handleOrientation(event) {
             if (event.beta !== null && event.gamma !== null) {
-                hasGyro = true;
                 deviceOrientation.beta = event.beta;
                 deviceOrientation.gamma = event.gamma;
+                hasGyro = true;
             }
         }
 
@@ -928,21 +1237,11 @@
             initAudio();
 
             const ui = document.getElementById('ui-layer');
-            const startPanel = document.getElementById('start-panel');
-            if (startPanel) startPanel.style.transform = 'scale(0.8)';
             if (ui) {
                 ui.style.opacity = '0';
-                setTimeout(() => ui.style.display = 'none', 500);
+                setTimeout(() => { ui.style.display = 'none'; }, 400);
             }
 
-            const hud = document.getElementById('hud');
-            const chordDisplay = document.getElementById('chord-display');
-            const chordBar = document.getElementById('chord-bar');
-            if (hud) hud.style.opacity = '1';
-            if (chordDisplay) chordDisplay.style.opacity = '1';
-            if (chordBar) chordBar.style.opacity = '1';
-
-            // 1. Request Gyroscope Tilt Permissions
             if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
                 DeviceOrientationEvent.requestPermission()
                     .then(response => {
@@ -955,30 +1254,23 @@
                 window.addEventListener('deviceorientation', handleOrientation);
             }
 
-            // 2. Start Camera Hand-Sign Tracking
-            initHandTracking();
-
-            // Play welcome Cmaj7 chord briefly
-            triggerChord('FIST');
-            setTimeout(() => {
-                if (currentChordKey === 'FIST') {
-                    stopCurrentChord();
-                    currentChordKey = null;
-                    document.querySelectorAll('.chord-pill').forEach(b => b.classList.remove('active'));
-                }
-            }, 900);
+            setupHandTracking();
         }
 
-        // Safe Boot
+        // Boot immediately once DOM is ready so the 3D galaxy renders right away in Preview
         function boot() {
             init();
             animate();
+            const startBtn = document.getElementById('start-btn');
+            if (startBtn) {
+                startBtn.addEventListener('click', requestPermissions);
+            }
         }
 
-        if (document.readyState === 'complete') {
-            boot();
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', boot);
         } else {
-            window.addEventListener('load', boot);
+            boot();
         }
     </script>
 </body>
